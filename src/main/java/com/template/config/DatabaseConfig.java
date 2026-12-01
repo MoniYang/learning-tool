@@ -14,9 +14,9 @@ import java.sql.SQLException;
  */
 public class DatabaseConfig {
 
-    private static final String URL      = "jdbc:postgresql://localhost:5432/myproject";
+    private static final String URL      = "jdbc:postgresql://localhost:5431/postgres";
     private static final String USER     = "postgres";
-    private static final String PASSWORD = "postgres";
+    private static final String PASSWORD = "learning_tool";
 
     // 載入 JDBC 驅動程式（只需執行一次）
     static {

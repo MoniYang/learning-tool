@@ -154,29 +154,54 @@ classDiagram
 
 ```mermaid
 erDiagram
-    users ||--o{ items : owns
-    items ||--o{ item_logs : has
+    users ||--o{ user_vocab : "背誦狀態"
+    vocab ||--o{ user_vocab : "被背誦"
+    users ||--o{ challenges : "參加"
+    challenges ||--o{ challenge_answers : "包含"
+    vocab ||--o{ challenge_answers : "被考"
 
     users {
         int id PK
         string username UK
         string password_hash
-        string role
+        string role "USER / ADMIN"
+        timestamp created_at
     }
-    items {
+    vocab {
         int id PK
-        string name
-        string category
-        string status
-        string description
-        int priority
-        int owner_id FK
+        string word "日文單字"
+        string reading "假名讀音"
+        string meaning "英文翻譯"
+        string meaning_zh "繁體中文翻譯"
+        string level "N3 / N2 / N1"
     }
-    item_logs {
+    user_vocab {
+        int user_id PK, FK
+        int vocab_id PK, FK
+        boolean memorized "一般模式：是否已背"
+        int correct_count "挑戰累計答對"
+        int wrong_count "挑戰累計答錯"
+        timestamptz updated_at
+    }
+    challenges {
         int id PK
-        int item_id FK
-        string action
-        string note
+        int user_id FK
+        string level "N3 / N2 / N1；NULL = 混合"
+        int total "總題數"
+        int correct "答對題數"
+        string status "in_progress / paused / finished / abandoned"
+        int elapsed_seconds "已用秒數，暫停後接著計時"
+        timestamptz started_at
+        timestamptz paused_at "NULL = 沒暫停過"
+        timestamptz finished_at "NULL = 尚未結束"
+    }
+    challenge_answers {
+        int id PK
+        int challenge_id FK, UK "屬於哪一場挑戰"
+        int question_no UK "第幾題；同一場不重複"
+        int vocab_id FK, UK "同一場同一個字只出一次"
+        string result "correct / wrong / skipped；NULL = 未作答"
+        timestamptz answered_at "NULL = 未作答"
     }
 ```
 
