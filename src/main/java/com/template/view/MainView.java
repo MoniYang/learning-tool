@@ -1,15 +1,18 @@
 package com.template.view;
 
 import com.template.dao.UserDAO;
-import com.template.model.Item;
 import com.template.model.User;
-import com.template.model.enums.Category;
-import com.template.service.ItemService;
+import com.template.model.Vocab;
+import com.template.model.enums.Level;
+import com.template.service.StudyService;
+import com.template.service.VocabService;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 /**
- * 主畫面 — CLI 選單與使用者互動
+ * 主畫面 — 登入 / 註冊、主選單、瀏覽與搜尋單字、學習統計
  *
  * 📝 View 的職責：
  *    - 顯示選單（System.out.println）
@@ -17,39 +20,46 @@ import java.util.Scanner;
  *    - 呼叫 Service 處理業務邏輯
  *    - 顯示結果
  *
- * 📝 View 不直接碰 SQL 或 DAO！
+ * 📝 View 不直接碰 SQL！
+ *    背單字 / 錯題本在 StudyView，挑戰模式在 ChallengeView。
  */
-public class MainView {
+public class MainView extends BaseView {
 
-    private final Scanner scanner;
     private final UserDAO userDAO = new UserDAO();
-    private final ItemService itemService = new ItemService();
+    private final VocabService vocabService = new VocabService();
+    private final StudyService studyService = new StudyService();
+    private final StudyView studyView;
+    private final ChallengeView challengeView;
     private User currentUser;
 
     public MainView(Scanner scanner) {
-        this.scanner = scanner;
+        super(scanner);
+        this.studyView = new StudyView(scanner);
+        this.challengeView = new ChallengeView(scanner);
     }
 
     // ==================== 啟動 ====================
 
-    /** 應用程式入口 */
+    /** 應用程式入口：登入 → 主選單 → 登出後回到登入畫面 */
     public void start() {
         printBanner();
 
-        // 登入/註冊迴圈
-        while (currentUser == null) {
-            System.out.println("\n[1] 登入  [2] 註冊  [0] 離開");
-            System.out.print("> ");
-            switch (readLine()) {
-                case "1" -> login();
-                case "2" -> register();
-                case "0" -> { System.out.println("👋 再見！"); return; }
-                default -> System.out.println("❌ 無效選項");
+        while (true) {
+            // 登入/註冊迴圈
+            while (currentUser == null) {
+                System.out.println("\n[1] 登入  [2] 註冊  [0] 離開");
+                System.out.print("> ");
+                switch (readLine()) {
+                    case "1" -> login();
+                    case "2" -> register();
+                    case "0" -> { System.out.println("👋 再見！"); return; }
+                    default -> System.out.println("❌ 無效選項");
+                }
             }
-        }
 
-        // 進入主選單
-        mainMenu();
+            challengeView.remindUnfinished(currentUser);
+            mainMenu();
+        }
     }
 
     // ==================== 登入/註冊 ====================
@@ -96,22 +106,22 @@ public class MainView {
 
     private void mainMenu() {
         while (true) {
-            System.out.println("\n═══════════ 主選單 ═══════════");
-            System.out.println("[1] 📋 查看所有項目");
-            System.out.println("[2] ➕ 新增項目");
-            System.out.println("[3] 🔍 依類別篩選");
-            System.out.println("[4] ✏️  編輯項目");
-            System.out.println("[5] 🗑️  刪除項目");
-            System.out.println("[6] 📊 統計資料");
+            System.out.println("\n═══════════ 主選單（" + currentUser.getUsername() + "）═══════════");
+            System.out.println("[1] 📖 瀏覽單字");
+            System.out.println("[2] 🔍 搜尋單字");
+            System.out.println("[3] ✏️  背單字");
+            System.out.println("[4] 📝 挑戰模式");
+            System.out.println("[5] 📕 錯題本");
+            System.out.println("[6] 📊 學習統計");
             System.out.println("[0] 🚪 登出");
             System.out.print("> ");
 
             switch (readLine()) {
-                case "1" -> listItems();
-                case "2" -> addItem();
-                case "3" -> filterByCategory();
-                case "4" -> editItem();
-                case "5" -> deleteItem();
+                case "1" -> browseVocab();
+                case "2" -> searchVocab();
+                case "3" -> studyView.study(currentUser);
+                case "4" -> challengeView.menu(currentUser);
+                case "5" -> studyView.wrongBook(currentUser, challengeView);
                 case "6" -> showStats();
                 case "0" -> {
                     System.out.println("👋 已登出");
@@ -123,129 +133,104 @@ public class MainView {
         }
     }
 
-    // ==================== 功能實作 ====================
+    // ==================== 瀏覽單字 ====================
 
-    /** 查看所有項目 */
-    private void listItems() {
-        List<Item> items = itemService.getMyItems(currentUser.getId());
-        if (items.isEmpty()) {
-            System.out.println("\n📭 還沒有任何項目，快去新增一個吧！");
-            return;
-        }
-        System.out.println("\n── 我的項目（共 " + items.size() + " 筆）──");
-        for (Item item : items) {
-            System.out.println(item.listDisplay());
+    /** 選等級 → 分頁瀏覽 */
+    private void browseVocab() {
+        Map<Level, Integer> counts = vocabService.getLevelCounts();
+        Map<Level, String> labels = new LinkedHashMap<>();
+        counts.forEach((lv, n) -> labels.put(lv, n + " 個"));
+        int all = counts.values().stream().mapToInt(Integer::intValue).sum();
+
+        LevelChoice choice = chooseLevel("選擇等級", labels, all + " 個");
+        if (!choice.cancelled()) showPages(choice.level());
+    }
+
+    /** 分頁顯示：n 下一頁、p 上一頁、輸入數字跳頁、q 返回 */
+    private void showPages(Level level) {
+        String title = (level == null) ? "全部等級" : level.getDisplayName();
+        int totalPages = vocabService.getTotalPages(level);
+        int page = 1;
+
+        while (true) {
+            List<Vocab> list = vocabService.getPage(level, page);
+            int startNo = (page - 1) * VocabService.PAGE_SIZE;
+
+            System.out.printf("%n── %s　第 %d / %d 頁 ──%n", title, page, totalPages);
+            for (int i = 0; i < list.size(); i++) {
+                System.out.printf("%5d. %s%n", startNo + i + 1, list.get(i).display());
+            }
+            System.out.println("[n] 下一頁  [p] 上一頁  [數字] 跳到第幾頁  [q] 返回");
+            System.out.print("> ");
+
+            String input = readLine().toLowerCase();
+            switch (input) {
+                case "n", "" -> {
+                    if (page < totalPages) page++;
+                    else System.out.println("📄 已經是最後一頁");
+                }
+                case "p" -> {
+                    if (page > 1) page--;
+                    else System.out.println("📄 已經是第一頁");
+                }
+                case "q", "0" -> { return; }
+                default -> {
+                    try {
+                        page = vocabService.clampPage(level, Integer.parseInt(input));
+                    } catch (NumberFormatException e) {
+                        System.out.println("❌ 無效指令");
+                    }
+                }
+            }
         }
     }
 
-    /** 新增項目 */
-    private void addItem() {
-        System.out.println("\n── 新增項目 ──");
+    // ==================== 搜尋單字 ====================
 
-        System.out.print("名稱: ");
-        String name = readLine();
-
-        System.out.println("類別：");
-        for (Category c : Category.values()) {
-            System.out.printf("  %s %s (%s)%n", c.getIcon(), c.getDisplayName(), c.name());
-        }
-        System.out.print("輸入類別代碼: ");
-        String category = readLine();
-
-        System.out.print("說明（可留空）: ");
-        String desc = readLine();
-        if (desc.isBlank()) desc = null;
-
-        System.out.print("優先度（1~5）: ");
-        int priority = readInt();
-
-        List<String> errors = itemService.createItem(name, category, desc, priority, currentUser.getId());
-        if (errors.isEmpty()) {
-            System.out.println("✅ 新增成功！");
-        } else {
-            System.out.println("❌ 新增失敗：");
-            errors.forEach(e -> System.out.println("   - " + e));
-        }
-    }
-
-    /** 依類別篩選 */
-    private void filterByCategory() {
-        System.out.println("選擇類別：");
-        for (Category c : Category.values()) {
-            System.out.printf("  %s %s (%s)%n", c.getIcon(), c.getDisplayName(), c.name());
-        }
-        System.out.print("輸入類別代碼: ");
-        String category = readLine().toUpperCase();
-
-        List<Item> items = itemService.getByCategory(currentUser.getId(), category);
-        if (items.isEmpty()) {
-            System.out.println("📭 該類別沒有項目");
-        } else {
-            System.out.println("\n── " + category + "（共 " + items.size() + " 筆）──");
-            items.forEach(i -> System.out.println(i.listDisplay()));
-        }
-    }
-
-    /** 編輯項目 */
-    private void editItem() {
-        System.out.print("輸入項目 ID: ");
-        int id = readInt();
-
-        Item item = itemService.getById(id, currentUser.getId());
-        if (item == null) {
-            System.out.println("❌ 找不到該項目或沒有權限");
+    /** 用日文、讀音或中文意思搜尋 */
+    private void searchVocab() {
+        System.out.print("\n輸入關鍵字（日文 / 讀音 / 中文）: ");
+        String keyword = readLine();
+        if (keyword.isBlank()) {
+            System.out.println("❌ 關鍵字不能空白");
             return;
         }
 
-        System.out.println("目前內容：" + item.display());
-        System.out.print("新名稱（按 Enter 跳過）: ");
-        String name = readLine();
-        if (!name.isBlank()) item.setName(name);
-
-        System.out.print("新說明（按 Enter 跳過）: ");
-        String desc = readLine();
-        if (!desc.isBlank()) item.setDescription(desc);
-
-        System.out.print("新優先度 1~5（按 Enter 跳過）: ");
-        String priStr = readLine();
-        if (!priStr.isBlank()) {
-            try { item.setPriority(Integer.parseInt(priStr)); }
-            catch (NumberFormatException e) { /* 忽略 */ }
-        }
-
-        if (itemService.updateItem(item, currentUser.getId())) {
-            System.out.println("✅ 更新成功！");
-        } else {
-            System.out.println("❌ 更新失敗");
-        }
-    }
-
-    /** 刪除項目 */
-    private void deleteItem() {
-        System.out.print("輸入要刪除的項目 ID: ");
-        int id = readInt();
-
-        System.out.print("確定要刪除嗎？(y/n): ");
-        if (!"y".equalsIgnoreCase(readLine())) {
-            System.out.println("已取消");
+        List<Vocab> results = vocabService.search(keyword);
+        if (results.isEmpty()) {
+            System.out.println("📭 找不到「" + keyword + "」相關的單字");
             return;
         }
 
-        if (itemService.deleteItem(id, currentUser.getId())) {
-            System.out.println("✅ 已刪除");
-        } else {
-            System.out.println("❌ 刪除失敗（找不到或沒權限）");
-        }
+        System.out.printf("%n── 搜尋「%s」：%d 筆%s ──%n", keyword, results.size(),
+                results.size() >= VocabService.SEARCH_LIMIT ? "（只顯示前 " + VocabService.SEARCH_LIMIT + " 筆）" : "");
+        results.forEach(v -> System.out.println("  " + v.display()));
     }
 
-    /** 統計資料 */
+    // ==================== 學習統計 ====================
+
     private void showStats() {
-        System.out.println("\n── 📊 統計 ──");
-        String stats = itemService.getStats(currentUser.getId());
-        if (stats.isBlank()) {
-            System.out.println("  還沒有資料");
+        Map<Level, Integer> total = studyService.getLevelCounts();
+        Map<Level, Integer> done = studyService.getMemorizedCounts(currentUser.getId());
+
+        System.out.println("\n═══════════ 📊 學習統計 ═══════════");
+        System.out.println("【背單字進度】");
+        int allTotal = 0, allDone = 0;
+        for (Level lv : Level.values()) {
+            int t = total.get(lv), d = done.get(lv);
+            allTotal += t;
+            allDone += d;
+            System.out.printf("  %s  %s  %4d / %d%n", lv, progressBar(StudyService.percent(d, t)), d, t);
+        }
+        System.out.printf("  合計 %s  %4d / %d%n", progressBar(StudyService.percent(allDone, allTotal)), allDone, allTotal);
+
+        int[] stats = studyService.getChallengeStats(currentUser.getId());
+        System.out.println("\n【挑戰成績】（只算已完成的挑戰）");
+        if (stats[0] == 0) {
+            System.out.println("  還沒有完成過挑戰");
         } else {
-            System.out.print(stats);
+            System.out.printf("  完成 %d 場，共 %d 題，答對 %d 題%n", stats[0], stats[1], stats[2]);
+            System.out.printf("  平均正確率 %s%n", progressBar(StudyService.percent(stats[2], stats[1])));
         }
     }
 
@@ -253,22 +238,8 @@ public class MainView {
 
     private void printBanner() {
         System.out.println("╔════════════════════════════════════════╗");
-        System.out.println("║       📋 期末專題模板系統 📋          ║");
-        System.out.println("║     請把這裡換成你的專題名稱          ║");
+        System.out.println("║         🇯🇵 日文單字學習系統 🇯🇵          ║");
+        System.out.println("║          JLPT N3 ・ N2 ・ N1            ║");
         System.out.println("╚════════════════════════════════════════╝");
-    }
-
-    /** 讀取一行輸入（去除前後空白） */
-    private String readLine() {
-        return scanner.nextLine().trim();
-    }
-
-    /** 讀取整數（輸入錯誤回傳 -1） */
-    private int readInt() {
-        try {
-            return Integer.parseInt(readLine());
-        } catch (NumberFormatException e) {
-            return -1;
-        }
     }
 }

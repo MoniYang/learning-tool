@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS challenges (
     level       TEXT CHECK(level IN('N3','N2','N1')),                                 -- 挑戰範圍：'N3'/'N2'/'N1'；NULL = N3〜N1 混合
     total       INTEGER NOT NULL CHECK (total > 0),               -- 這場共幾題
     correct     INTEGER NOT NULL DEFAULT 0 CHECK (correct >= 0),  -- 這場答對幾題
+    mode        TEXT NOT NULL DEFAULT 'basic' CHECK (mode IN ('basic','advanced')),  -- 題型：basic = 秀單字選意思；advanced = 只秀讀音選意思
     status TEXT NOT NULL DEFAULT 'in_progress' CHECK(status IN('in_progress','paused','finished','abandoned')),  -- 作答中 / 中途離席 / 完成 / 放棄
     started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),   -- 開始時間，自動填入
     paused_at   TIMESTAMPTZ,                          -- 最後一次暫停的時間；NULL = 沒暫停過
@@ -68,36 +69,14 @@ CREATE INDEX IF NOT EXISTS idx_challenges_status       ON challenges(user_id, st
 CREATE INDEX IF NOT EXISTS idx_challenge_answers_vocab ON challenge_answers(vocab_id);
 CREATE INDEX IF NOT EXISTS idx_user_vocab_memorized    ON user_vocab(user_id, memorized);
 
--- -- 2. 項目表（範例：你可以改成 roses / rooms / bills / quests 等）
--- CREATE TABLE IF NOT EXISTS items (
---     id          INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
---     name        VARCHAR(100) NOT NULL,
---     category    VARCHAR(30) NOT NULL, -- 對應 Enum
---     status      VARCHAR(20) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE / ARCHIVED / DELETED
---     description TEXT,
---     priority    INT NOT NULL DEFAULT 1 CHECK (priority BETWEEN 1 AND 5),
---     owner_id    INT REFERENCES users(id) ON DELETE CASCADE,
---     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
---     updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
--- );
---
--- -- 3. 操作紀錄表（範例：養護日誌 / 帳單紀錄 / 任務日誌）
--- CREATE TABLE IF NOT EXISTS item_logs (
---     id         INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
---     item_id    INT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
---     action     VARCHAR(30) NOT NULL, -- CREATE / UPDATE / NOTE / COMPLETE
---     note       TEXT,
---     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
--- );
---
--- -- =============================================
--- -- 種子資料（示範用，同學請替換成自己的）
--- -- =============================================
--- INSERT INTO users (username, password_hash, role)
--- VALUES ('admin', '586034f', 'ADMIN'),
---        ('demo', '2efde3', 'USER');
---
--- INSERT INTO items (name, category, status, description, priority, owner_id)
--- VALUES ('範例項目 A', 'GENERAL', 'ACTIVE', '這是第一個範例項目', 3, 2),
---        ('範例項目 B', 'URGENT', 'ACTIVE', '這是緊急項目', 5, 2),
---        ('範例項目 C', 'GENERAL', 'ARCHIVED', '這個已經完成了', 1, 2);
+-- =============================================
+-- 種子資料：測試帳號
+-- 密碼 hash = Integer.toHexString(password.hashCode())
+--   admin / Aa1234 → 7458f082
+--   demo  / Aa1234 → 7458f082
+-- 單字資料請另外匯入：psql ... -f sql/seed_vocab.sql
+-- =============================================
+INSERT INTO users (username, password_hash, role)
+VALUES ('admin', '7458f082', 'ADMIN'),
+       ('demo',  '7458f082', 'USER')
+ON CONFLICT (username) DO NOTHING;

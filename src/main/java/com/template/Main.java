@@ -35,7 +35,7 @@ public class Main {
                 System.out.println("請確認：");
                 System.out.println("  1. PostgreSQL 是否啟動");
                 System.out.println("  2. DatabaseConfig.java 中的帳密是否正確");
-                System.out.println("  3. 資料庫 myproject 是否已建立");
+                System.out.println("  3. 是否已匯入 sql/schema.sql 和 sql/seed_vocab.sql");
                 return;
             }
 
