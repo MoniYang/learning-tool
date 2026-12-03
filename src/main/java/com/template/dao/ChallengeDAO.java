@@ -34,7 +34,7 @@ public class ChallengeDAO {
 
     /**
      * 建立一場挑戰，並依順序存好每一題要考的單字
-     * @param level    null = N3〜N1 混合
+     * @param level    null = 全部等級混合
      * @param mode     基本 / 進階
      * @param vocabIds 題目單字 id（順序 = 題號順序）
      * @return 新挑戰 id；失敗回傳 -1

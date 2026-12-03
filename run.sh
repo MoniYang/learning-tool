@@ -22,6 +22,7 @@ javac -cp "lib/*" -d out -encoding UTF-8 \
     src/main/java/com/template/model/enums/*.java \
     src/main/java/com/template/model/*.java \
     src/main/java/com/template/config/*.java \
+    src/main/java/com/template/util/*.java \
     src/main/java/com/template/dao/*.java \
     src/main/java/com/template/service/*.java \
     src/main/java/com/template/view/*.java \

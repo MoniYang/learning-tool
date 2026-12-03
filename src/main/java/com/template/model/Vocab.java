@@ -12,9 +12,9 @@ public class Vocab {
     private int id;
     private String word;        // 日文單字，例如「作法」
     private String reading;     // 假名讀音，例如「さほう」
-    private String meaning;     // 翻譯（原始資料來源）
-    private String meaningZh;   // 繁體中文翻譯
-    private Level level;        // N3 / N2 / N1
+    private String meaning;     // 英文翻譯（原始資料來源）
+    private String meaningZh;   // 繁體中文翻譯（可能沒有，例如 N4/N5 還沒翻譯）
+    private Level level;        // N5 〜 N1
 
     // === 建構子 ===
 

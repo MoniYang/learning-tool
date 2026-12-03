@@ -189,7 +189,7 @@ public class MainView extends BaseView {
 
     /** 用日文、讀音或中文意思搜尋 */
     private void searchVocab() {
-        System.out.print("\n輸入關鍵字（日文 / 讀音 / 中文）: ");
+        System.out.print("\n輸入關鍵字（日文 / 讀音 / 中文 / 英文）: ");
         String keyword = readLine();
         if (keyword.isBlank()) {
             System.out.println("❌ 關鍵字不能空白");
@@ -239,7 +239,7 @@ public class MainView extends BaseView {
     private void printBanner() {
         System.out.println("╔════════════════════════════════════════╗");
         System.out.println("║         🇯🇵 日文單字學習系統 🇯🇵          ║");
-        System.out.println("║          JLPT N3 ・ N2 ・ N1            ║");
+        System.out.println("║        JLPT N5・N4・N3・N2・N1          ║");
         System.out.println("╚════════════════════════════════════════╝");
     }
 }

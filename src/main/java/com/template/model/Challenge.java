@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 public class Challenge {
     private int id;
     private int userId;
-    private Level level;              // null = N3〜N1 混合
+    private Level level;              // null = 全部等級混合
     private ChallengeMode mode;       // 基本 / 進階
     private int total;                // 總題數
     private int correct;              // 答對題數
@@ -41,9 +41,9 @@ public class Challenge {
 
     // === 業務方法 ===
 
-    /** 範圍顯示文字，例如「N3」或「N3〜N1 混合」 */
+    /** 範圍顯示文字，例如「N3」或「全部等級」 */
     public String getLevelText() {
-        return level == null ? "N3〜N1 混合" : level.name();
+        return level == null ? "全部等級" : level.name();
     }
 
     /** 正確率（0〜100），一題都沒答時回傳 0 */

@@ -19,9 +19,11 @@ CREATE TABLE IF NOT EXISTS vocab (
    word       TEXT NOT NULL,        -- 日文單字，例如「作法」
    reading    TEXT,                 -- 假名讀音，例如「さほう」；純假名的字可能是空的
    meaning    TEXT NOT NULL,        -- 英文翻譯（原始資料來源）
-   meaning_zh TEXT,                 -- 繁體中文翻譯
-   level      TEXT NOT NULL         -- JLPT 等級：'N3'、'N2'、'N1'
+   meaning_zh TEXT,                 -- 繁體中文翻譯；沒有翻譯時程式會改顯示英文
+   level      TEXT NOT NULL CHECK (level IN ('N5','N4','N3','N2','N1')),  -- JLPT 等級
+   UNIQUE (word, reading, level)    -- 同等級裡「單字＋讀音」不重複；CSV 同步時用它判斷是哪個字
 );
+-- ⚠️ vocab 的資料不寫在這裡：程式啟動時會自動從 data/vocab/n1.csv ~ n5.csv 同步
 
 
 -- 2. 每個會員對每個單字的背誦狀態（一般模式 + 挑戰累計）
@@ -39,7 +41,7 @@ CREATE TABLE IF NOT EXISTS user_vocab (
 CREATE TABLE IF NOT EXISTS challenges (
     id          SERIAL PRIMARY KEY,                   -- 挑戰編號，自動產生
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,  -- 誰的挑戰
-    level       TEXT CHECK(level IN('N3','N2','N1')),                                 -- 挑戰範圍：'N3'/'N2'/'N1'；NULL = N3〜N1 混合
+    level       TEXT CHECK(level IN('N5','N4','N3','N2','N1')),                       -- 挑戰範圍：'N5'〜'N1'；NULL = 全部等級混合
     total       INTEGER NOT NULL CHECK (total > 0),               -- 這場共幾題
     correct     INTEGER NOT NULL DEFAULT 0 CHECK (correct >= 0),  -- 這場答對幾題
     mode        TEXT NOT NULL DEFAULT 'basic' CHECK (mode IN ('basic','advanced')),  -- 題型：basic = 秀單字選意思；advanced = 只秀讀音選意思
@@ -74,7 +76,7 @@ CREATE INDEX IF NOT EXISTS idx_user_vocab_memorized    ON user_vocab(user_id, me
 -- 密碼 hash = Integer.toHexString(password.hashCode())
 --   admin / Aa1234 → 7458f082
 --   demo  / Aa1234 → 7458f082
--- 單字資料請另外匯入：psql ... -f sql/seed_vocab.sql
+-- 單字資料不用另外匯入：執行程式時會自動從 data/vocab/*.csv 同步
 -- =============================================
 INSERT INTO users (username, password_hash, role)
 VALUES ('admin', '7458f082', 'ADMIN'),

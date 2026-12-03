@@ -12,10 +12,10 @@ import java.util.Map;
 /**
  * 單字 DAO — 負責 vocab 表的所有 SQL
  *
- * 📝 單字資料是事先匯入的（sql/seed_vocab.sql），使用者只會「讀」，
- *    所以這裡目前只有查詢方法。之後要做管理者新增/修改單字再加。
+ * 📝 單字資料來自 data/vocab/n1.csv 〜 n5.csv，程式啟動時由 syncLevel() 同步進資料庫；
+ *    其他方法都是查詢。
  *
- * 📝 level 參數傳 null = 不限等級（N3〜N1 混合）
+ * 📝 level 參數傳 null = 不限等級（全部混合）
  */
 public class VocabDAO {
 
@@ -93,10 +93,10 @@ public class VocabDAO {
         return list;
     }
 
-    /** 搜尋單字：日文、讀音、中文意思任一包含關鍵字就算（最多回傳 limit 筆） */
+    /** 搜尋單字：日文、讀音、中文或英文意思任一包含關鍵字就算（最多回傳 limit 筆） */
     public List<Vocab> search(String keyword, int limit) {
         String sql = "SELECT " + COLUMNS + " FROM vocab"
-                + " WHERE word ILIKE ? OR reading ILIKE ? OR meaning_zh ILIKE ?"
+                + " WHERE word ILIKE ? OR reading ILIKE ? OR meaning_zh ILIKE ? OR meaning ILIKE ?"
                 + " ORDER BY id LIMIT ?";
 
         List<Vocab> list = new ArrayList<>();
@@ -107,7 +107,8 @@ public class VocabDAO {
             ps.setString(1, pattern);
             ps.setString(2, pattern);
             ps.setString(3, pattern);
-            ps.setInt(4, limit);
+            ps.setString(4, pattern);
+            ps.setInt(5, limit);
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) list.add(mapRow(rs));
@@ -195,14 +196,14 @@ public class VocabDAO {
      *     不然進階模式只看讀音時，會有兩個選項都對）
      */
     public List<String> findDistractors(Vocab answer, int n) {
+        // 「顯示用的意思」= 有中文用中文，沒有就用英文（N4/N5 目前只有英文）
         String sql = """
-            SELECT meaning_zh FROM (
-                SELECT DISTINCT meaning_zh FROM vocab
-                WHERE level = ? AND id <> ? AND meaning_zh IS NOT NULL AND meaning_zh <> ?
-                  AND reading <> ?
-                  AND meaning_zh NOT IN (SELECT meaning_zh FROM vocab
-                                         WHERE reading = ? AND meaning_zh IS NOT NULL)
+            SELECT m FROM (
+                SELECT DISTINCT COALESCE(NULLIF(meaning_zh, ''), meaning) AS m FROM vocab
+                WHERE level = ? AND id <> ? AND reading <> ?
             ) t
+            WHERE m <> ?
+              AND m NOT IN (SELECT COALESCE(NULLIF(meaning_zh, ''), meaning) FROM vocab WHERE reading = ?)
             ORDER BY random() LIMIT ?
             """;
 
@@ -212,8 +213,8 @@ public class VocabDAO {
 
             ps.setString(1, answer.getLevel().name());
             ps.setInt(2, answer.getId());
-            ps.setString(3, answer.getDisplayMeaning());
-            ps.setString(4, answer.getReading());
+            ps.setString(3, answer.getReading());
+            ps.setString(4, answer.getDisplayMeaning());
             ps.setString(5, answer.getReading());
             ps.setInt(6, n);
 
@@ -223,6 +224,84 @@ public class VocabDAO {
             System.err.println("❌ 產生選項失敗: " + e.getMessage());
         }
         return list;
+    }
+
+    // ==================== CSV 同步 ====================
+
+    /**
+     * 讓資料庫裡某個等級的單字，變成跟 words 完全一樣（交易：全部成功才生效）
+     *   1. 把 CSV 的字先放進暫存表 vocab_import
+     *   2. 刪除：資料庫有、CSV 沒有的字
+     *   3. 新增 / 更新：用 (word, reading, level) 判斷是不是同一個字；內容沒變的不動
+     * @return {新增數, 更新數, 刪除數}；失敗回傳 null
+     */
+    public int[] syncLevel(Level level, List<Vocab> words) {
+        String createTemp = """
+            CREATE TEMP TABLE vocab_import (word TEXT, reading TEXT, meaning TEXT, meaning_zh TEXT)
+            ON COMMIT DROP
+            """;
+        String insertTemp = "INSERT INTO vocab_import (word, reading, meaning, meaning_zh) VALUES (?, ?, ?, ?)";
+        String delete = """
+            DELETE FROM vocab v
+            WHERE v.level = ?
+              AND NOT EXISTS (SELECT 1 FROM vocab_import i WHERE i.word = v.word AND i.reading = v.reading)
+            """;
+        String upsert = """
+            INSERT INTO vocab (word, reading, meaning, meaning_zh, level)
+            SELECT word, reading, meaning, meaning_zh, ? FROM vocab_import
+            ON CONFLICT (word, reading, level) DO UPDATE
+            SET meaning = EXCLUDED.meaning, meaning_zh = EXCLUDED.meaning_zh
+            WHERE (vocab.meaning, vocab.meaning_zh) IS DISTINCT FROM (EXCLUDED.meaning, EXCLUDED.meaning_zh)
+            """;
+
+        try (Connection conn = DatabaseConfig.getConnection()) {
+            conn.setAutoCommit(false);
+            try (Statement st = conn.createStatement();
+                 PreparedStatement psTemp = conn.prepareStatement(insertTemp);
+                 PreparedStatement psDelete = conn.prepareStatement(delete);
+                 PreparedStatement psUpsert = conn.prepareStatement(upsert)) {
+
+                int before = countLevel(conn, level);
+
+                st.execute(createTemp);
+                for (Vocab v : words) {
+                    psTemp.setString(1, v.getWord());
+                    psTemp.setString(2, v.getReading());
+                    psTemp.setString(3, v.getMeaning());
+                    psTemp.setString(4, v.getMeaningZh());
+                    psTemp.addBatch();
+                }
+                psTemp.executeBatch();
+
+                psDelete.setString(1, level.name());
+                int deleted = psDelete.executeUpdate();
+
+                psUpsert.setString(1, level.name());
+                int affected = psUpsert.executeUpdate();   // 新增 + 有變動的更新
+
+                int after = countLevel(conn, level);
+                conn.commit();
+
+                int inserted = after - before + deleted;
+                return new int[]{inserted, affected - inserted, deleted};
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            System.err.println("❌ 同步 " + level + " 單字失敗: " + e.getMessage());
+        }
+        return null;
+    }
+
+    /** 🔧 用同一條連線（同一個交易）算某等級有幾個字 */
+    private int countLevel(Connection conn, Level level) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM vocab WHERE level = ?")) {
+            ps.setString(1, level.name());
+            ResultSet rs = ps.executeQuery();
+            rs.next();
+            return rs.getInt(1);
+        }
     }
 
     // ==================== 共用方法 ====================
